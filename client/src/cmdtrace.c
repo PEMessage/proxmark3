@@ -47,6 +47,26 @@ typedef enum {
     TRACE_CRC_B_OK = 4,
 } trace_crc_status_t;
 
+// Set while running `hf 14a list-emv`: show a delay row between every frame.
+static bool gs_trace_all_fdt = false;
+static bool gs_trace_force_crc = false;
+
+#define CARRIER_PER_US 13.56
+#define CARRIER_PER_MS 13560.0
+
+static void trace_format_fdt(char *buf, size_t bufsize, uint32_t fdt, bool use_us, bool use_ms, int *visible) {
+    if (use_ms) {
+        *visible = snprintf(NULL, 0, " Frame Delay Time %.3f ms", (double)fdt / CARRIER_PER_MS);
+        snprintf(buf, bufsize, " Frame Delay Time " _CYAN_("%.3f ms"), (double)fdt / CARRIER_PER_MS);
+    } else if (use_us) {
+        *visible = snprintf(NULL, 0, " Frame Delay Time %.1f", (double)fdt / CARRIER_PER_US);
+        snprintf(buf, bufsize, " Frame Delay Time " _CYAN_("%.1f"), (double)fdt / CARRIER_PER_US);
+    } else {
+        *visible = snprintf(NULL, 0, " Frame Delay Time %u", fdt);
+        snprintf(buf, bufsize, " Frame Delay Time " _CYAN_("%u"), fdt);
+    }
+}
+
 static bool is_last_record(uint16_t tracepos, uint16_t traceLen) {
     return ((tracepos + TRACELOG_HDR_LEN) >= traceLen);
 }
@@ -512,7 +532,7 @@ static uint16_t printHexLine(uint16_t tracepos, uint16_t traceLen, uint8_t *trac
     return ret;
 }
 
-static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *trace, uint8_t protocol, bool showWaitCycles, bool markCRCBytes, uint32_t *prev_eot, bool use_us,
+static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *trace, uint8_t protocol, bool showWaitCycles, bool markCRCBytes, uint32_t *prev_eot, bool use_us, bool use_ms, bool show_all_fdt,
                                const uint64_t *mfDicKeys, uint32_t mfDicKeysCount) {
     // sanity check
     if (is_last_record(tracepos, traceLen)) {
@@ -525,7 +545,7 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
     // Shared by every annotate* function below.
     // annotateHitagU() and annotateHitagS() accumulate into it without clamping.
     // annotateHitagU(): 76 chars for flags PEXT|INV|RFU|NOS|CRCT on a WRITE SINGLE BLOCK
-    char explanation[80] = {0};
+    char explanation[256] = {0};
     tracelog_hdr_t *first_hdr = (tracelog_hdr_t *)(trace);
     tracelog_hdr_t *hdr = (tracelog_hdr_t *)(trace + tracepos);
 
@@ -952,17 +972,28 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
         // adjustment the CRC column already makes below.
         char fdt_txt[160] = {0};
         int visible;
-        if (use_us) {
-            visible = snprintf(NULL, 0, " Frame Delay Time %.1f", (float)fdt / 13.56);
-            snprintf(fdt_txt, sizeof(fdt_txt), " Frame Delay Time " _CYAN_("%.1f"), (float)fdt / 13.56);
-        } else {
-            visible = snprintf(NULL, 0, " Frame Delay Time %u", fdt);
-            snprintf(fdt_txt, sizeof(fdt_txt), " Frame Delay Time " _CYAN_("%u"), fdt);
-        }
+        trace_format_fdt(fdt_txt, sizeof(fdt_txt), fdt, use_us, use_ms, &visible);
 
         int fdt_pad = str_padder + (int)strlen(fdt_txt) - visible;
-        PrintAndLogEx(NORMAL, " %10s | %10s | %s |%-*s | %s| %s",
-                      "", "", "   ", fdt_pad, fdt_txt, "    ", "");
+        if (show_all_fdt) {
+            uint32_t time1 = previous_end_of_transmission_timestamp - first_hdr->timestamp;
+            uint32_t time2 = hdr->timestamp - first_hdr->timestamp;
+            if (use_ms) {
+                PrintAndLogEx(NORMAL, " %10.3f | %10.3f | %s |%-*s | %s| %s",
+                              (double)time1 / CARRIER_PER_MS, (double)time2 / CARRIER_PER_MS,
+                              "   ", fdt_pad, fdt_txt, "    ", "");
+            } else if (use_us) {
+                PrintAndLogEx(NORMAL, " %10.1f | %10.1f | %s |%-*s | %s| %s",
+                              (double)time1 / CARRIER_PER_US, (double)time2 / CARRIER_PER_US,
+                              "   ", fdt_pad, fdt_txt, "    ", "");
+            } else {
+                PrintAndLogEx(NORMAL, " %10u | %10u | %s |%-*s | %s| %s",
+                              time1, time2, "   ", fdt_pad, fdt_txt, "    ", "");
+            }
+        } else {
+            PrintAndLogEx(NORMAL, " %10s | %10s | %s |%-*s | %s| %s",
+                          "", "", "   ", fdt_pad, fdt_txt, "    ", "");
+        }
     }
 
     for (int j = 0; j < num_lines ; j++) {
@@ -983,7 +1014,16 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
 
             if (hdr->isResponse) {
                 // tag row
-                if (use_us) {
+                if (use_ms) {
+                    PrintAndLogEx(NORMAL, " %10.3f | %10.3f | Tag |%-*s | %s| %s",
+                                  (double)time1 / CARRIER_PER_MS,
+                                  (double)time2 / CARRIER_PER_MS,
+                                  str_padder,
+                                  line[j],
+                                  (last_line) ? crc : "    ",
+                                  (last_line) ? explanation : ""
+                                 );
+                } else if (use_us) {
                     PrintAndLogEx(NORMAL, " %10.1f | %10.1f | Tag |%-*s | %s| %s",
                                   (float)time1 / 13.56,
                                   (float)time2 / 13.56,
@@ -1004,7 +1044,17 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
                 }
             } else {
                 // reader row
-                if (use_us) {
+                if (use_ms) {
+                    PrintAndLogEx(NORMAL,
+                                  _YELLOW_(" %10.3f") " | " _YELLOW_("%10.3f") " | " _YELLOW_("Rdr") " |" _YELLOW_("%-*s")" | " _YELLOW_("%s") "| " _YELLOW_("%s"),
+                                  (double)time1 / CARRIER_PER_MS,
+                                  (double)time2 / CARRIER_PER_MS,
+                                  str_padder,
+                                  line[j],
+                                  (last_line) ? crc : "    ",
+                                  (last_line) ? explanation : ""
+                                 );
+                } else if (use_us) {
                     PrintAndLogEx(NORMAL,
                                   _YELLOW_(" %10.1f") " | " _YELLOW_("%10.1f") " | " _YELLOW_("Rdr") " |" _YELLOW_("%-*s")" | " _YELLOW_("%s") "| " _YELLOW_("%s"),
                                   (float)time1 / 13.56,
@@ -1160,7 +1210,7 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
         return traceLen;
     }
 
-    if (showWaitCycles && hdr->isResponse == false && next_record_is_response(tracepos, trace)) {
+    if (showWaitCycles && !show_all_fdt && hdr->isResponse == false && next_record_is_response(tracepos, trace)) {
 
         const tracelog_hdr_t *next_hdr = (tracelog_hdr_t *)(trace + tracepos);
 
@@ -1177,16 +1227,14 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
         uint32_t fdt = next_hdr->timestamp - end_of_transmission_timestamp;
         char fdt_txt[160] = {0};
         int visible;
-        if (use_us) {
-            visible = snprintf(NULL, 0, " Frame Delay Time %.1f", (float)fdt / 13.56);
-            snprintf(fdt_txt, sizeof(fdt_txt), " Frame Delay Time " _CYAN_("%.1f"), (float)fdt / 13.56);
-        } else {
-            visible = snprintf(NULL, 0, " Frame Delay Time %u", fdt);
-            snprintf(fdt_txt, sizeof(fdt_txt), " Frame Delay Time " _CYAN_("%u"), fdt);
-        }
+        trace_format_fdt(fdt_txt, sizeof(fdt_txt), fdt, use_us, use_ms, &visible);
         int fdt_pad = 72 + (int)strlen(fdt_txt) - visible;
 
-        if (use_us) {
+        if (use_ms) {
+            PrintAndLogEx(NORMAL, " %10.3f | %10.3f | %s |%-*s | %s| %s",
+                          (double)time1 / CARRIER_PER_MS, (double)time2 / CARRIER_PER_MS, "   ",
+                          fdt_pad, fdt_txt, "    ", "");
+        } else if (use_us) {
             PrintAndLogEx(NORMAL, " %10.1f | %10.1f | %s |%-*s | %s| %s",
                           (float)time1 / 13.56, (float)time2 / 13.56, "   ",
                           fdt_pad, fdt_txt, "    ", "");
@@ -1475,6 +1523,7 @@ int CmdTraceListAlias(const char *Cmd, const char *alias, const char *protocol) 
         arg_lit0("c", NULL, "mark CRC bytes"),
         arg_lit0("r", NULL, "show frame delay times relative to the previous transfer"),
         arg_lit0("u", NULL, "display times in microseconds instead of clock cycles"),
+        arg_lit0("m", NULL, "display times in milliseconds instead of clock cycles"),
         arg_lit0("x", NULL, "show hexdump to convert to pcap(ng)\n"
                  "                                   or to import into Wireshark using encapsulation type \"ISO 14443\""),
         arg_str0("f", "file", "<fn>", "filename of dictionary"),
@@ -1487,6 +1536,45 @@ int CmdTraceListAlias(const char *Cmd, const char *alias, const char *protocol) 
     snprintf(args, sizeof(args), "-t %s ", protocol);
     strncat(args, Cmd, sizeof(args) - strlen(args) - 1);
     return CmdTraceList(args);
+}
+
+int CmdTraceListEMV(const char *Cmd) {
+    CLIParserContext *ctx;
+    CLIParserInit(&ctx, "hf 14a list-emv",
+                  "List ISO 14443-a trace with EMV APDU annotations\n"
+                  "Frame delay times are shown between every pair of frames\n"
+                  "You can load a trace from file (see `trace load -h`) or it will be downloaded from device by default",
+                  "hf 14a list-emv        -> download and list trace\n"
+                  "hf 14a list-emv -1     -> use trace buffer\n"
+                  "hf 14a list-emv -m     -> display times in milliseconds"
+                 );
+
+    void *argtable[] = {
+        arg_param_begin,
+        arg_lit0("1", "buffer", "use data from trace buffer"),
+        arg_lit0("c", NULL, "mark CRC bytes"),
+        arg_lit0("u", NULL, "display times in microseconds instead of clock cycles"),
+        arg_lit0("m", NULL, "display times in milliseconds instead of clock cycles"),
+        arg_lit0("x", NULL, "show hexdump to convert to pcap(ng)\n"
+                 "                                   or to import into Wireshark using encapsulation type \"ISO 14443\""),
+        arg_str0("f", "file", "<fn>", "filename of dictionary"),
+        arg_param_end
+    };
+    CLIExecWithReturn(ctx, Cmd, argtable, true);
+    CLIParserFree(ctx);
+
+    char args[1024] = {0};
+    snprintf(args, sizeof(args), "-t 14a ");
+    strncat(args, Cmd, sizeof(args) - strlen(args) - 1);
+
+    bool previous_all_fdt = gs_trace_all_fdt;
+    bool previous_force_crc = gs_trace_force_crc;
+    gs_trace_all_fdt = true;
+    gs_trace_force_crc = true;
+    int res = CmdTraceList(args);
+    gs_trace_all_fdt = previous_all_fdt;
+    gs_trace_force_crc = previous_force_crc;
+    return res;
 }
 
 int CmdTraceList(const char *Cmd) {
@@ -1530,6 +1618,7 @@ int CmdTraceList(const char *Cmd) {
         arg_lit0("c", NULL, "mark CRC bytes"),
         arg_lit0("r", NULL, "show frame delay times relative to the previous transfer"),
         arg_lit0("u", NULL, "display times in microseconds instead of clock cycles"),
+        arg_lit0("m", NULL, "display times in milliseconds instead of clock cycles"),
         arg_lit0("x", NULL, "show hexdump to convert to pcap(ng)\n"
                  "                                   or to import into Wireshark using encapsulation type \"ISO 14443\""),
         arg_str0("t", "type", "<str>", "protocol to annotate the trace"),
@@ -1540,7 +1629,7 @@ int CmdTraceList(const char *Cmd) {
 
     bool use_buffer = arg_get_lit(ctx, 1);
     bool show_wait_cycles = arg_get_lit(ctx, 2);
-    bool mark_crc = arg_get_lit(ctx, 3);
+    bool mark_crc = arg_get_lit(ctx, 3) || gs_trace_force_crc;
     bool use_relative = arg_get_lit(ctx, 4);
 
     // Both insert a Frame Delay Time row, so together they print it twice.
@@ -1550,16 +1639,22 @@ int CmdTraceList(const char *Cmd) {
         return PM3_EINVARG;
     }
     bool use_us = arg_get_lit(ctx, 5);
-    bool show_hex = arg_get_lit(ctx, 6);
+    bool use_ms = arg_get_lit(ctx, 6);
+    if (use_us && use_ms) {
+        PrintAndLogEx(ERR, "Select only one of `-u` and `-m`, they both select the time unit");
+        CLIParserFree(ctx);
+        return PM3_EINVARG;
+    }
+    bool show_hex = arg_get_lit(ctx, 7);
 
     int tlen = 0;
     char type[10] = {0};
-    CLIParamStrToBuf(arg_get_str(ctx, 7), (uint8_t *)type, sizeof(type), &tlen);
+    CLIParamStrToBuf(arg_get_str(ctx, 8), (uint8_t *)type, sizeof(type), &tlen);
     str_lower(type);
 
     int diclen = 0;
     char dictionary[FILE_PATH_SIZE + 2] = {0};
-    if (CLIParamStrToBuf(arg_get_str(ctx, 8), (uint8_t *)dictionary, FILE_PATH_SIZE, &diclen)) {
+    if (CLIParamStrToBuf(arg_get_str(ctx, 9), (uint8_t *)dictionary, FILE_PATH_SIZE, &diclen)) {
         PrintAndLogEx(FAILED, "Dictionary file name too long or invalid.");
         diclen = 0;
     }
@@ -1626,34 +1721,42 @@ int CmdTraceList(const char *Cmd) {
         printFelica(gs_traceLen, gs_trace);
     } */
 
+    bool show_all_fdt = gs_trace_all_fdt;
+
     if (show_hex) {
         while (tracepos < gs_traceLen) {
             tracepos = printHexLine(tracepos, gs_traceLen, gs_trace, protocol);
         }
     } else {
 
-        if (use_relative) {
+        if (use_relative || show_all_fdt) {
             PrintAndLogEx(INFO, _YELLOW_("start") " = start of start frame. " _YELLOW_("end") " = end of frame. " _YELLOW_("src") " = source of transfer. A " _YELLOW_("Frame Delay Time") " row shows the gap between transfers.");
         } else {
             PrintAndLogEx(INFO, _YELLOW_("start") " = start of start frame. " _YELLOW_("end") " = end of frame. " _YELLOW_("src") " = source of transfer.");
         }
 
         if (protocol == ISO_14443A || protocol == PROTO_MIFARE || protocol == MFDES || protocol == PROTO_MFPLUS || protocol == TOPAZ || protocol == LTO) {
-            if (use_us)
+            if (use_ms)
+                PrintAndLogEx(INFO, _YELLOW_("ISO14443A") " - all times are in milliseconds");
+            else if (use_us)
                 PrintAndLogEx(INFO, _YELLOW_("ISO14443A") " - all times are in microseconds");
             else
                 PrintAndLogEx(INFO, _YELLOW_("ISO14443A") " - all times are in carrier periods (1/13.56MHz)");
         }
 
         if (protocol == THINFILM) {
-            if (use_us)
+            if (use_ms)
+                PrintAndLogEx(INFO, _YELLOW_("Thinfilm") " - all times are in milliseconds");
+            else if (use_us)
                 PrintAndLogEx(INFO, _YELLOW_("Thinfilm") " - all times are in microseconds");
             else
                 PrintAndLogEx(INFO, _YELLOW_("Thinfilm") " - all times are in carrier periods (1/13.56MHz)");
         }
 
         if (protocol == ICLASS || protocol == ISO_15693) {
-            if (use_us)
+            if (use_ms)
+                PrintAndLogEx(INFO, _YELLOW_("ISO15693 / iCLASS") " - all times are in milliseconds");
+            else if (use_us)
                 PrintAndLogEx(INFO, _YELLOW_("ISO15693 / iCLASS") " - all times are in microseconds");
             else
                 PrintAndLogEx(INFO, _YELLOW_("ISO15693 / iCLASS") " - all times are in carrier periods (1/13.56MHz)");
@@ -1664,7 +1767,9 @@ int CmdTraceList(const char *Cmd) {
                                          "        Tag Mode: Timings are in sub carrier periods (1/212 kHz == 4.7us)");
 
         if (protocol == ISO_14443B || protocol == PROTO_CRYPTORF) {
-            if (use_us)
+            if (use_ms)
+                PrintAndLogEx(INFO, _YELLOW_("ISO14443B") " - all times are in milliseconds");
+            else if (use_us)
                 PrintAndLogEx(INFO, _YELLOW_("ISO14443B") " - all times are in microseconds");
             else
                 PrintAndLogEx(INFO, _YELLOW_("ISO14443B") " - all times are in carrier periods (1/13.56MHz)");
@@ -1685,7 +1790,9 @@ int CmdTraceList(const char *Cmd) {
         }
 
         if (protocol == FELICA) {
-            if (use_us)
+            if (use_ms)
+                PrintAndLogEx(INFO, _YELLOW_("ISO18092 / FeliCa") " - all times are in milliseconds");
+            else if (use_us)
                 PrintAndLogEx(INFO, _YELLOW_("ISO18092 / FeliCa") " - all times are in microseconds");
             else
                 PrintAndLogEx(INFO, _YELLOW_("ISO18092 / FeliCa") " - all times are in carrier periods (1/13.56MHz)");
@@ -1783,6 +1890,9 @@ int CmdTraceList(const char *Cmd) {
         if (protocol == ISO_14443A || protocol == PROTO_MIFARE || protocol == PROTO_MFPLUS) {
             ClearAuthData();
         }
+        if (protocol == ISO_14443A) {
+            resetIso14443aAnnotation();
+        }
 
         // reset hitag state  machine
         if (protocol == PROTO_HITAG1 || protocol == PROTO_HITAG2 || protocol == PROTO_HITAGS || protocol == PROTO_HITAGU) {
@@ -1791,12 +1901,12 @@ int CmdTraceList(const char *Cmd) {
 
         uint32_t previous_EOT = 0;
         uint32_t *prev_EOT = NULL;
-        if (use_relative) {
+        if (use_relative || show_all_fdt) {
             prev_EOT = &previous_EOT;
         }
 
         while (tracepos < gs_traceLen) {
-            tracepos = printTraceLine(tracepos, gs_traceLen, gs_trace, protocol, show_wait_cycles, mark_crc, prev_EOT, use_us, dicKeys, dicKeysCount);
+            tracepos = printTraceLine(tracepos, gs_traceLen, gs_trace, protocol, show_wait_cycles, mark_crc, prev_EOT, use_us, use_ms, show_all_fdt, dicKeys, dicKeysCount);
 
             if (kbd_enter_pressed()) {
                 PrintAndLogEx(INFO, "User interrupted detected. Aborting");

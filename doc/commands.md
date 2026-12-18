@@ -199,6 +199,7 @@ Check column "offline" for their availability.
 |-------                  |------- |-----------
 |`hf 14a help            `|Y       |`This help`
 |`hf 14a list            `|Y       |`List ISO 14443-a history`
+|`hf 14a list-emv        `|Y       |`List ISO 14443-a EMV history`
 |`hf 14a antifuzz        `|N       |`Fuzzing the anticollision phase.  Warning! Readers may react strange`
 |`hf 14a config          `|N       |`Configure 14a settings (use with caution)`
 |`hf 14a cuids           `|N       |`Collect n>0 ISO14443-a UIDs in one go`

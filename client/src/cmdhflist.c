@@ -35,6 +35,9 @@
 #include "mifare/mifaredefault.h"  // mifare consts
 #include "cmdhfseos.h"
 #include "iso7816/apduinfo.h"
+#include "emv/tlv.h"
+#include "emv/emv_tags.h"
+#include "emv/emvcore.h"
 
 enum MifareAuthSeq {
     masNone,
@@ -52,6 +55,25 @@ static AuthData_t AuthData;
 // Set while the previous reader frame was a bit oriented ANTICOLLISION, whose
 // answer completes a split byte and so carries no CRC either.
 static bool gs_14a_anticoll_answer = false;
+
+typedef enum {
+    EMV_LAST_NONE = 0,
+    EMV_LAST_SELECT_PPSE,
+    EMV_LAST_SELECT_PSE,
+    EMV_LAST_SELECT_AID,
+    EMV_LAST_GPO,
+    EMV_LAST_READ_RECORD,
+    EMV_LAST_GENERATE_AC,
+    EMV_LAST_GET_DATA,
+    EMV_LAST_OTHER,
+} emv_last_cmd_t;
+
+static bool gs_14a_iso4_active = false;
+static bool gs_14a_expect_ats = false;
+static emv_last_cmd_t gs_emv_last_cmd = EMV_LAST_NONE;
+
+static bool annotateEmvIso14443_4(char *exp, size_t size, uint8_t *cmd, uint8_t cmdsize, bool is_response);
+static bool annotateAts(char *exp, size_t size, const uint8_t *cmd, uint8_t cmdsize);
 
 void ClearAuthData(void) {
     gs_14a_anticoll_answer = false;
@@ -543,8 +565,50 @@ int applyIso14443a(char *exp, size_t size, uint8_t *cmd, uint8_t cmdsize, bool i
     return PM3_SUCCESS;
 }
 
+void resetIso14443aAnnotation(void) {
+    gs_14a_iso4_active = false;
+    gs_14a_expect_ats = false;
+    gs_emv_last_cmd = EMV_LAST_NONE;
+}
+
 void annotateIso14443a(char *exp, size_t size, uint8_t *cmd, uint8_t cmdsize, bool is_response) {
-    applyIso14443a(exp, size, cmd, cmdsize, is_response);
+    if (cmdsize == 0) {
+        return;
+    }
+
+    if (is_response == false) {
+        if (applyIso14443a(exp, size, cmd, cmdsize, false) == PM3_SUCCESS) {
+            if (cmd[0] == ISO14443A_CMD_RATS) {
+                gs_14a_iso4_active = true;
+                gs_14a_expect_ats = true;
+            } else if (cmd[0] == ISO14443A_CMD_WUPA || cmd[0] == ISO14443A_CMD_REQA || cmd[0] == ISO14443A_CMD_HALT) {
+                gs_14a_iso4_active = false;
+                gs_14a_expect_ats = false;
+                gs_emv_last_cmd = EMV_LAST_NONE;
+            }
+            return;
+        }
+
+        if (gs_14a_iso4_active) {
+            annotateEmvIso14443_4(exp, size, cmd, cmdsize, false);
+        }
+        return;
+    }
+
+    if (gs_14a_expect_ats) {
+        gs_14a_expect_ats = false;
+        if (annotateAts(exp, size, cmd, cmdsize)) {
+            return;
+        }
+    }
+
+    if (applyIso14443a(exp, size, cmd, cmdsize, true) == PM3_SUCCESS) {
+        return;
+    }
+
+    if (gs_14a_iso4_active) {
+        annotateEmvIso14443_4(exp, size, cmd, cmdsize, true);
+    }
 }
 
 void annotateIclass(char *exp, size_t size, uint8_t *cmd, uint8_t cmdsize, bool isResponse) {
@@ -1077,6 +1141,622 @@ static bool iso14443_4_get_i_block_inf(uint8_t *cmd, uint8_t cmdsize, bool is_re
     *inf = cmd + pos;
     if (inf_len != NULL) {
         *inf_len = frame_len - pos;
+    }
+    return true;
+}
+
+static void emv_hex_string(char *out, size_t out_size, const uint8_t *data, size_t len) {
+    if (out == NULL || out_size == 0) {
+        return;
+    }
+
+    static const char hex[] = "0123456789ABCDEF";
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 2 < out_size; i++) {
+        out[pos++] = hex[data[i] >> 4];
+        out[pos++] = hex[data[i] & 0x0F];
+    }
+    out[pos] = '\0';
+}
+
+static void emv_bcd_to_ascii(char *out, size_t out_size, const uint8_t *data, size_t len) {
+    static const char digits[] = "0123456789";
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 1 < out_size; i++) {
+        uint8_t hi = data[i] >> 4;
+        uint8_t lo = data[i] & 0x0F;
+        if (hi <= 9 && pos + 1 < out_size) {
+            out[pos++] = digits[hi];
+        }
+        if (lo <= 9 && pos + 1 < out_size) {
+            out[pos++] = digits[lo];
+        } else if (lo == 0x0F) {
+            break;
+        }
+    }
+    out[pos] = '\0';
+}
+
+static void emv_label_to_ascii(char *out, size_t out_size, const uint8_t *data, size_t len) {
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 1 < out_size; i++) {
+        uint8_t c = data[i];
+        out[pos++] = (c >= 0x20 && c < 0x7F) ? (char)c : '.';
+    }
+    out[pos] = '\0';
+    while (pos > 0 && out[pos - 1] == ' ') {
+        out[--pos] = '\0';
+    }
+}
+
+static const char *emv_vendor_name(const uint8_t *aid, size_t aid_len) {
+    switch (GetCardPSVendor((uint8_t *)aid, aid_len)) {
+        case CV_VISA:
+            return "VISA";
+        case CV_MASTERCARD:
+            return "Mastercard";
+        case CV_AMERICANEXPRESS:
+            return "AMEX";
+        case CV_JCB:
+            return "JCB";
+        case CV_CB:
+            return "CB";
+        case CV_SWITCH:
+            return "Switch";
+        case CV_DINERS:
+            return "Discover/Diners";
+        case CV_NA:
+        case CV_OTHER:
+            return NULL;
+    }
+    return NULL;
+}
+
+static const char *emv_tag_name(tlv_tag_t tag) {
+    struct tlv t = { .tag = tag, .len = 0, .value = NULL };
+    const char *name = emv_get_tag_name(&t);
+    return (name && name[0]) ? name : NULL;
+}
+
+typedef struct {
+    uint8_t cla;
+    uint8_t ins;
+    uint8_t p1;
+    uint8_t p2;
+    const uint8_t *data;
+    size_t lc;
+    bool has_le;
+    uint16_t le;
+} emv_apdu_t;
+
+static bool emv_parse_c_apdu(const uint8_t *buf, size_t len, emv_apdu_t *out) {
+    if (len < 4) {
+        return false;
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->cla = buf[0];
+    out->ins = buf[1];
+    out->p1 = buf[2];
+    out->p2 = buf[3];
+
+    if (len == 4) {
+        return true;
+    }
+    if (len == 5) {
+        out->has_le = true;
+        out->le = buf[4] ? buf[4] : 0x100;
+        return true;
+    }
+
+    if (buf[4] == 0) {
+        if (len < 7) {
+            return false;
+        }
+        size_t ext_lc = ((size_t)buf[5] << 8) | buf[6];
+        if (len < 7 + ext_lc) {
+            return false;
+        }
+        out->data = buf + 7;
+        out->lc = ext_lc;
+        return true;
+    }
+
+    size_t lc = buf[4];
+    if (len < 5 + lc) {
+        return false;
+    }
+    out->data = buf + 5;
+    out->lc = lc;
+    out->has_le = (len > 5 + lc);
+    if (out->has_le && len == 6 + lc) {
+        out->le = buf[5 + lc] ? buf[5 + lc] : 0x100;
+    }
+    return true;
+}
+
+static bool annotate_emv_command(char *exp, size_t size, const uint8_t *apdu, size_t len, bool chained) {
+    emv_apdu_t a;
+    if (emv_parse_c_apdu(apdu, len, &a) == false) {
+        return false;
+    }
+
+    bool annotated = true;
+    gs_emv_last_cmd = EMV_LAST_OTHER;
+
+    switch (a.ins) {
+        case ISO7816_SELECT_FILE:
+            if (a.p1 == 0x04 && a.lc > 0) {
+                if (a.lc == 14 && memcmp(a.data, "2PAY.SYS.DDF01", 14) == 0) {
+                    gs_emv_last_cmd = EMV_LAST_SELECT_PPSE;
+                    snprintf(exp, size, "SELECT PPSE (2PAY.SYS.DDF01)");
+                } else if (a.lc == 14 && memcmp(a.data, "1PAY.SYS.DDF01", 14) == 0) {
+                    gs_emv_last_cmd = EMV_LAST_SELECT_PSE;
+                    snprintf(exp, size, "SELECT PSE (1PAY.SYS.DDF01)");
+                } else {
+                    gs_emv_last_cmd = EMV_LAST_SELECT_AID;
+                    char aid[64] = {0};
+                    emv_hex_string(aid, sizeof(aid), a.data, a.lc);
+                    const char *vendor = emv_vendor_name(a.data, a.lc);
+                    if (vendor) {
+                        snprintf(exp, size, "SELECT AID %s (%s)", aid, vendor);
+                    } else {
+                        snprintf(exp, size, "SELECT AID %s", aid);
+                    }
+                }
+            } else if (a.p1 == 0x04) {
+                gs_emv_last_cmd = EMV_LAST_SELECT_AID;
+                snprintf(exp, size, "SELECT AID");
+            } else if (a.p1 == 0x02 && a.p2 == 0x0C) {
+                snprintf(exp, size, "SELECT FILE");
+            } else {
+                snprintf(exp, size, "SELECT (P1=%02X P2=%02X)", a.p1, a.p2);
+            }
+            break;
+        case ISO7816_GET_PROCESSING_OPTIONS:
+            gs_emv_last_cmd = EMV_LAST_GPO;
+            if (a.lc > 0) {
+                size_t pdol_len = a.lc;
+                if (a.lc >= 2 && a.data[0] == 0x83 && a.data[1] <= a.lc - 2) {
+                    pdol_len = a.data[1];
+                }
+                snprintf(exp, size, "GET PROCESSING OPTIONS (PDOL %zuB)", pdol_len);
+            } else {
+                snprintf(exp, size, "GET PROCESSING OPTIONS");
+            }
+            break;
+        case ISO7816_READ_RECORDS:
+            gs_emv_last_cmd = EMV_LAST_READ_RECORD;
+            if (a.p2 & 0x04) {
+                snprintf(exp, size, "READ RECORD (SFI=%u, rec=%u)", a.p2 >> 3, a.p1);
+            } else {
+                snprintf(exp, size, "READ RECORD (SFI=%u, off=%u)", a.p2 >> 3, a.p1);
+            }
+            break;
+        case ISO7816_GENERATE_APPLICATION_CRYPTOGRAM: {
+            gs_emv_last_cmd = EMV_LAST_GENERATE_AC;
+            const char *type = "RFU";
+            switch (a.p1 & 0xC0) {
+                case 0x00:
+                    type = "AAC";
+                    break;
+                case 0x40:
+                    type = "TC";
+                    break;
+                case 0x80:
+                    type = "ARQC";
+                    break;
+                default:
+                    break;
+            }
+            if (a.p1 & 0x10) {
+                snprintf(exp, size, "GENERATE AC (%s, CDA)", type);
+            } else {
+                snprintf(exp, size, "GENERATE AC (%s)", type);
+            }
+            break;
+        }
+        case ISO7816_GET_DATA: {
+            gs_emv_last_cmd = EMV_LAST_GET_DATA;
+            uint16_t tag = ((uint16_t)a.p1 << 8) | a.p2;
+            const char *name = emv_tag_name(tag);
+            if (name) {
+                snprintf(exp, size, "GET DATA (tag=%04X %s)", tag, name);
+            } else {
+                snprintf(exp, size, "GET DATA (tag=%04X)", tag);
+            }
+            break;
+        }
+        case ISO7816_GET_CHALLENGE:
+            snprintf(exp, size, "GET CHALLENGE");
+            break;
+        case ISO7816_INTERNAL_AUTHENTICATION:
+            snprintf(exp, size, "INTERNAL AUTHENTICATE");
+            break;
+        case ISO7816_EXTERNAL_AUTHENTICATION:
+            snprintf(exp, size, "EXTERNAL AUTHENTICATE");
+            break;
+        case ISO7816_VERIFY:
+            snprintf(exp, size, "VERIFY");
+            break;
+        case ISO7816_PUT_DATA:
+            snprintf(exp, size, "PUT DATA");
+            break;
+        case ISO7816_GET_RESPONSE:
+            snprintf(exp, size, "GET RESPONSE");
+            break;
+        case ISO7816_READ_BINARY:
+            snprintf(exp, size, "READ BINARY");
+            break;
+        case ISO7816_UPDATE_BINARY:
+            snprintf(exp, size, "UPDATE BINARY");
+            break;
+        case ISO7816_WRITE_BINARY:
+            snprintf(exp, size, "WRITE BINARY");
+            break;
+        case ISO7816_WRITE_RECORDS:
+            snprintf(exp, size, "WRITE RECORD");
+            break;
+        case ISO7816_UPDATE_RECORD:
+            snprintf(exp, size, "UPDATE RECORD");
+            break;
+        case ISO7816_APPEND_RECORD:
+            snprintf(exp, size, "APPEND RECORD");
+            break;
+        case ISO7816_MANAGE_CHANNEL:
+            snprintf(exp, size, "MANAGE CHANNEL");
+            break;
+        default:
+            if (a.cla == 0x80 && a.ins == 0x2A && a.p1 == 0x8E && a.p2 == 0x80) {
+                snprintf(exp, size, "COMPUTE CRYPTOGRAPHIC CHECKSUM");
+            } else if (a.cla == 0x00 || a.cla == 0x80) {
+                snprintf(exp, size, "APDU (CLA=%02X INS=%02X P1=%02X P2=%02X)", a.cla, a.ins, a.p1, a.p2);
+            } else {
+                annotated = false;
+            }
+            break;
+    }
+
+    if (annotated && chained) {
+        size_t used = strlen(exp);
+        if (used < size) {
+            snprintf(exp + used, size - used, " [chained]");
+        }
+    }
+    return annotated;
+}
+
+static const struct tlv *emv_tlv_find(const struct tlvdb *db, tlv_tag_t tag) {
+    struct tlvdb *node = tlvdb_find_full((struct tlvdb *)db, tag);
+    return tlvdb_get_tlv(node);
+}
+
+static bool emv_sw_is_valid(uint8_t sw1, uint8_t sw2) {
+    (void)sw2;
+    return (sw1 >= 0x60 && sw1 <= 0x6F) || (sw1 >= 0x90 && sw1 <= 0x9F);
+}
+
+static bool annotate_emv_response(char *exp, size_t size, const uint8_t *apdu, size_t len, bool chained) {
+    bool has_sw = (len >= 2 && emv_sw_is_valid(apdu[len - 2], apdu[len - 1]));
+    uint16_t sw = 0;
+    const uint8_t *body = apdu;
+    size_t body_len = len;
+    if (has_sw) {
+        sw = ((uint16_t)apdu[len - 2] << 8) | apdu[len - 1];
+        body_len -= 2;
+    }
+
+    char summary[192] = {0};
+    if (body_len > 0) {
+        struct tlvdb *tlv = tlvdb_parse_multi(body, body_len);
+        if (tlv) {
+            const struct tlv *first = tlvdb_get_tlv(tlv);
+            switch (gs_emv_last_cmd) {
+                case EMV_LAST_SELECT_PPSE:
+                case EMV_LAST_SELECT_PSE:
+                case EMV_LAST_SELECT_AID: {
+                    const struct tlv *aid = emv_tlv_find(tlv, 0x84);
+                    const struct tlv *label = emv_tlv_find(tlv, 0x50);
+                    char aidhex[64] = {0};
+                    char labelstr[64] = {0};
+                    if (aid && aid->len) {
+                        emv_hex_string(aidhex, sizeof(aidhex), aid->value, aid->len);
+                    }
+                    if (label && label->len) {
+                        emv_label_to_ascii(labelstr, sizeof(labelstr), label->value, label->len);
+                    }
+                    if (aidhex[0] && labelstr[0]) {
+                        snprintf(summary, sizeof(summary), "FCI (AID=%s, label=%s)", aidhex, labelstr);
+                    } else if (aidhex[0]) {
+                        snprintf(summary, sizeof(summary), "FCI (AID=%s)", aidhex);
+                    } else if (labelstr[0]) {
+                        snprintf(summary, sizeof(summary), "FCI (label=%s)", labelstr);
+                    }
+                    break;
+                }
+                case EMV_LAST_GPO: {
+                    if (first && first->tag == 0x80 && first->len >= 2) {
+                        char aip[8] = {0};
+                        emv_hex_string(aip, sizeof(aip), first->value, 2);
+                        size_t records = (first->len - 2) / 4;
+                        snprintf(summary, sizeof(summary), "GPO fmt1 (AIP=%s, AFL=%zu %s)",
+                                 aip, records, records == 1 ? "record" : "records");
+                    } else if (first && first->tag == 0x77) {
+                        const struct tlv *aip = emv_tlv_find(tlv, 0x82);
+                        const struct tlv *afl = emv_tlv_find(tlv, 0x94);
+                        char aiphex[16] = {0};
+                        if (aip && aip->len) {
+                            emv_hex_string(aiphex, sizeof(aiphex), aip->value, aip->len);
+                        }
+                        size_t records = afl ? afl->len / 4 : 0;
+                        if (aiphex[0]) {
+                            snprintf(summary, sizeof(summary), "GPO fmt2 (AIP=%s, AFL=%zu %s)",
+                                     aiphex, records, records == 1 ? "record" : "records");
+                        } else {
+                            snprintf(summary, sizeof(summary), "GPO fmt2 (AFL=%zu %s)",
+                                     records, records == 1 ? "record" : "records");
+                        }
+                    }
+                    break;
+                }
+                case EMV_LAST_READ_RECORD: {
+                    const struct tlv *pan = emv_tlv_find(tlv, 0x5A);
+                    const struct tlv *expiry = emv_tlv_find(tlv, 0x5F24);
+                    char panstr[32] = {0};
+                    char expstr[16] = {0};
+                    char expfmt[32] = {0};
+                    if (pan && pan->len) {
+                        emv_bcd_to_ascii(panstr, sizeof(panstr), pan->value, pan->len);
+                    }
+                    if (expiry && expiry->len) {
+                        emv_bcd_to_ascii(expstr, sizeof(expstr), expiry->value, expiry->len);
+                        if (strlen(expstr) == 6) {
+                            snprintf(expfmt, sizeof(expfmt), "%.2s/%.2s/%.2s", expstr, expstr + 2, expstr + 4);
+                        } else {
+                            snprintf(expfmt, sizeof(expfmt), "%s", expstr);
+                        }
+                    }
+                    if (panstr[0] && expfmt[0]) {
+                        snprintf(summary, sizeof(summary), "READ RECORD (PAN=%s, exp=%s)", panstr, expfmt);
+                    } else if (panstr[0]) {
+                        snprintf(summary, sizeof(summary), "READ RECORD (PAN=%s)", panstr);
+                    } else if (first && first->tag == 0x70) {
+                        snprintf(summary, sizeof(summary), "READ RECORD (template 70, %zuB)", first->len);
+                    }
+                    break;
+                }
+                case EMV_LAST_GENERATE_AC: {
+                    uint8_t cid_val = 0;
+                    bool has_cid = false;
+                    const uint8_t *atc_value = NULL;
+                    size_t atc_len = 0;
+                    if (first && first->tag == 0x80 && first->len >= 3) {
+                        cid_val = first->value[0];
+                        has_cid = true;
+                        atc_value = first->value + 1;
+                        atc_len = 2;
+                    } else {
+                        const struct tlv *cid = emv_tlv_find(tlv, 0x9F27);
+                        const struct tlv *atc = emv_tlv_find(tlv, 0x9F36);
+                        if (cid && cid->len >= 1) {
+                            cid_val = cid->value[0];
+                            has_cid = true;
+                        }
+                        if (atc && atc->len) {
+                            atc_value = atc->value;
+                            atc_len = atc->len;
+                        }
+                    }
+                    const char *type = NULL;
+                    char typebuf[32] = {0};
+                    char atcchex[8] = {0};
+                    if (has_cid) {
+                        switch (cid_val & 0xC0) {
+                            case 0x00:
+                                type = "AAC";
+                                break;
+                            case 0x40:
+                                type = "TC";
+                                break;
+                            case 0x80:
+                                type = "ARQC";
+                                break;
+                            default:
+                                type = "RFU";
+                                break;
+                        }
+                        snprintf(typebuf, sizeof(typebuf), "%s%s", type,
+                                 (cid_val & 0x08) ? " advice" : "");
+                        type = typebuf;
+                    }
+                    if (atc_value && atc_len) {
+                        emv_hex_string(atcchex, sizeof(atcchex), atc_value, atc_len);
+                    }
+                    if (type && atcchex[0]) {
+                        snprintf(summary, sizeof(summary), "GENERATE AC %s (ATC=%s)", type, atcchex);
+                    } else if (type) {
+                        snprintf(summary, sizeof(summary), "GENERATE AC %s", type);
+                    } else if (first) {
+                        const char *name = emv_get_tag_name(first);
+                        if (name && name[0]) {
+                            snprintf(summary, sizeof(summary), "GENERATE AC (%s, %zuB)", name, first->len);
+                        }
+                    }
+                    break;
+                }
+                case EMV_LAST_NONE:
+                case EMV_LAST_GET_DATA:
+                case EMV_LAST_OTHER:
+                default: {
+                    if (first) {
+                        const char *name = emv_get_tag_name(first);
+                        if (name && name[0]) {
+                            snprintf(summary, sizeof(summary), "TLV %s (%zuB)", name, first->len);
+                        }
+                    }
+                    break;
+                }
+            }
+            tlvdb_free(tlv);
+        }
+    }
+
+    char swbuf[160] = {0};
+    if (has_sw) {
+        if (sw == 0x9000) {
+            snprintf(swbuf, sizeof(swbuf), "SW 9000 OK");
+        } else {
+            const char *desc = GetAPDUCodeDescription(sw >> 8, sw & 0xFF);
+            if (desc && desc[0]) {
+                snprintf(swbuf, sizeof(swbuf), "SW %04X %s", sw, desc);
+            } else {
+                snprintf(swbuf, sizeof(swbuf), "SW %04X", sw);
+            }
+        }
+    }
+
+    if (summary[0] == '\0' && has_sw == false) {
+        if (chained) {
+            snprintf(summary, sizeof(summary), "I-block chained (%zuB)", len);
+        } else if (len > 0) {
+            snprintf(summary, sizeof(summary), "I-block (%zuB)", len);
+        }
+    }
+
+    if (summary[0] && swbuf[0]) {
+        snprintf(exp, size, "%s | %s", summary, swbuf);
+    } else if (summary[0]) {
+        snprintf(exp, size, "%s", summary);
+    } else if (swbuf[0]) {
+        snprintf(exp, size, "%s", swbuf);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool annotateEmvIso14443_4(char *exp, size_t size, uint8_t *cmd, uint8_t cmdsize, bool is_response) {
+    if (cmdsize < 3) {
+        return false;
+    }
+
+    size_t frame_len = cmdsize - 2; // drop 14a CRC
+    uint8_t pcb = cmd[0];
+
+    if ((pcb & 0xC2) == 0x02) {
+        size_t pos = 1;
+        if (pcb & 0x08) {
+            pos++;
+        }
+        if (pcb & 0x04) {
+            pos++;
+        }
+        if (pos > frame_len) {
+            return false;
+        }
+        const uint8_t *inf = cmd + pos;
+        size_t inf_len = frame_len - pos;
+        bool chained = (pcb & 0x10) != 0;
+
+        if (is_response) {
+            if (annotate_emv_response(exp, size, inf, inf_len, chained)) {
+                return true;
+            }
+            return false;
+        }
+
+        if (annotate_emv_command(exp, size, inf, inf_len, chained)) {
+            return true;
+        }
+        if (chained) {
+            snprintf(exp, size, "I-block chained N(S)=%u", pcb & 0x01);
+        } else {
+            snprintf(exp, size, "I-block N(S)=%u", pcb & 0x01);
+        }
+        return true;
+    }
+
+    if ((pcb & 0xD0) == 0x80) {
+        snprintf(exp, size, "R-block %s N(R)=%u", (pcb & 0x10) ? "NACK" : "ACK", pcb & 0x01);
+        return true;
+    }
+
+    if ((pcb & 0xC0) == 0xC0) {
+        size_t pos = 1;
+        if (pcb & 0x08) {
+            pos++;
+        }
+        if (pcb & 0x04) {
+            pos++;
+        }
+        if (pos > frame_len) {
+            pos = frame_len;
+        }
+        const uint8_t *inf = cmd + pos;
+        size_t inf_len = frame_len - pos;
+        if ((pcb & 0x30) == 0x00) {
+            snprintf(exp, size, "S-block DESELECT");
+        } else if ((pcb & 0x30) == 0x30) {
+            if (inf_len >= 1) {
+                snprintf(exp, size, "S-block WTX (%u)", inf[0]);
+            } else {
+                snprintf(exp, size, "S-block WTX");
+            }
+        } else {
+            snprintf(exp, size, "S-block");
+        }
+        return true;
+    }
+
+    return false;
+}
+
+static bool annotateAts(char *exp, size_t size, const uint8_t *cmd, uint8_t cmdsize) {
+    if (cmdsize < 4) {
+        return false;
+    }
+
+    size_t len = cmdsize - 2; // drop 14a CRC
+    if (len < 2) {
+        return false;
+    }
+
+    uint8_t tl = cmd[0];
+    uint8_t t0 = cmd[1];
+    if (tl == 0 || tl > len) {
+        return false;
+    }
+
+    static const uint16_t fsci_to_fsc[] = {16, 24, 32, 40, 48, 64, 96, 128, 256};
+    uint8_t fsci = t0 & 0x0F;
+    unsigned fsc = (fsci < ARRAYLEN(fsci_to_fsc)) ? fsci_to_fsc[fsci] : 0;
+    size_t pos = 2;
+    bool has_ta1 = (t0 & 0x10) != 0;
+    bool has_tb1 = (t0 & 0x20) != 0;
+    bool has_tc1 = (t0 & 0x40) != 0;
+    char ta[8] = {0};
+    char tb[8] = {0};
+    char tc[8] = {0};
+    if (has_ta1 && pos < len) {
+        emv_hex_string(ta, sizeof(ta), &cmd[pos++], 1);
+    }
+    if (has_tb1 && pos < len) {
+        emv_hex_string(tb, sizeof(tb), &cmd[pos++], 1);
+    }
+    if (has_tc1 && pos < len) {
+        emv_hex_string(tc, sizeof(tc), &cmd[pos++], 1);
+    }
+    if (fsc) {
+        snprintf(exp, size, "ATS (FSCI=%u FSC=%u%s%s%s%s%s%s)",
+                 fsci, fsc,
+                 ta[0] ? " TA1=" : "", ta,
+                 tb[0] ? " TB1=" : "", tb,
+                 tc[0] ? " TC1=" : "", tc);
+    } else {
+        snprintf(exp, size, "ATS (FSCI=%u%s%s%s%s%s%s)", fsci,
+                 ta[0] ? " TA1=" : "", ta,
+                 tb[0] ? " TB1=" : "", tb,
+                 tc[0] ? " TC1=" : "", tc);
     }
     return true;
 }

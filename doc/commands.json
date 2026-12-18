@@ -1092,11 +1092,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "emv list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "emv list [-h1crumx] [--frame] [-f <fn>]"
         },
         "emv intauth": {
             "command": "emv intauth",
@@ -1417,7 +1418,7 @@
         },
         "hf 14a help": {
             "command": "hf 14a help",
-            "description": "----------- ----------------------- General ----------------------- help This help list List ISO 14443-a history --------------------------------------------------------------------------------------- hf 14a list available offline: yes Alias of `trace list -t 14a -c` with selected protocol data to annotate trace buffer You can load a trace from file (see `trace load -h`) or it be downloaded from device by default It accepts all other arguments of `trace list`. Note that some might not be relevant for this specific protocol",
+            "description": "----------- ----------------------- General ----------------------- help This help list List ISO 14443-a history list-emv List ISO 14443-a EMV history --------------------------------------------------------------------------------------- hf 14a list available offline: yes Alias of `trace list -t 14a -c` with selected protocol data to annotate trace buffer You can load a trace from file (see `trace load -h`) or it be downloaded from device by default It accepts all other arguments of `trace list`. Note that some might not be relevant for this specific protocol",
             "notes": [
                 "hf 14a list --frame -> show frame delay times",
                 "hf 14a list -1 -> use trace buffer"
@@ -1430,11 +1431,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf 14a list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf 14a list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf 14a info": {
             "command": "hf 14a info",
@@ -1450,6 +1452,27 @@
                 "-s, --aidsearch checks if AIDs from aidlist.json is present on the card and prints information about found AIDs"
             ],
             "usage": "hf 14a info [-hvns]"
+        },
+        "hf 14a list-emv": {
+            "command": "hf 14a list-emv",
+            "description": "List ISO 14443-a trace with EMV APDU annotations Frame delay times are shown between every pair of frames You can load a trace from file (see `trace load -h`) or it will be downloaded from device by default",
+            "notes": [
+                "hf 14a list-emv -> download and list trace",
+                "hf 14a list-emv -1 -> use trace buffer",
+                "hf 14a list-emv -m -> display times in milliseconds"
+            ],
+            "offline": true,
+            "options": [
+                "-h, --help This help",
+                "-1, --buffer use data from trace buffer",
+                "-c mark CRC bytes",
+                "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
+                "-x show hexdump to convert to pcap(ng)",
+                "or to import into Wireshark using encapsulation type \"ISO 14443\"",
+                "-f, --file <fn> filename of dictionary"
+            ],
+            "usage": "hf 14a list-emv [-h1cumx] [-f <fn>]"
         },
         "hf 14a ndefformat": {
             "command": "hf 14a ndefformat",
@@ -1709,11 +1732,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf 14b list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf 14b list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf 14b info": {
             "command": "hf 14b info",
@@ -2045,11 +2069,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf 15 list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf 15 list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf 15 info": {
             "command": "hf 15 info",
@@ -2435,11 +2460,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf aliro list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf aliro list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf aliro info": {
             "command": "hf aliro info",
@@ -2528,11 +2554,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf calypso list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf calypso list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf calypso probecmdcompat": {
             "command": "hf calypso probecmdcompat",
@@ -2935,11 +2962,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf emrtd list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf emrtd list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf emrtd test": {
             "command": "hf emrtd test",
@@ -3092,11 +3120,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf felica list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf felica list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf felica info": {
             "command": "hf felica info",
@@ -3443,11 +3472,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf fido list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf fido list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf fido info": {
             "command": "hf fido info",
@@ -4327,11 +4357,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf gst list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf gst list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf gst info": {
             "command": "hf gst info",
@@ -4401,11 +4432,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf iclass blacktears": {
             "command": "hf iclass blacktears",
@@ -4688,11 +4720,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf iclass list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf iclass list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf iclass info": {
             "command": "hf iclass info",
@@ -5127,11 +5160,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf ict list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf ict list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf ict reader": {
             "command": "hf ict reader",
@@ -5439,11 +5473,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf legic list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf legic list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf legic migrate": {
             "command": "hf legic migrate",
@@ -5609,11 +5644,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf lto list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf lto list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf lto rdbl": {
             "command": "hf lto rdbl",
@@ -6619,11 +6655,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf mf list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf mf list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf mf info": {
             "command": "hf mf info",
@@ -8269,11 +8306,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf mfdes list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf mfdes list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf mfdes info": {
             "command": "hf mfdes info",
@@ -8926,11 +8964,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf mfp list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf mfp list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf mfp info": {
             "command": "hf mfp info",
@@ -9440,11 +9479,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf 14a list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf 14a list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf mfu incr": {
             "command": "hf mfu incr",
@@ -10193,11 +10233,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf seos list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf seos list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf seos info": {
             "command": "hf seos info",
@@ -10409,11 +10450,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf st25ta list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf st25ta list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf st25ta ndefread": {
             "command": "hf st25ta ndefread",
@@ -10508,11 +10550,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf tesla list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf tesla list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf texkom help": {
             "command": "hf texkom help",
@@ -10578,11 +10621,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf thinfilm list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf thinfilm list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf thinfilm sim": {
             "command": "hf thinfilm sim",
@@ -10641,11 +10685,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf topaz list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf topaz list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf topaz info": {
             "command": "hf topaz info",
@@ -10878,11 +10923,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "hf 14b list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "hf 14b list [-h1crumx] [--frame] [-f <fn>]"
         },
         "hf xerox info": {
             "command": "hf xerox info",
@@ -12812,11 +12858,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "lf hitag list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "lf hitag list [-h1crumx] [--frame] [-f <fn>]"
         },
         "lf hitag hts dump": {
             "command": "lf hitag hts dump",
@@ -12856,11 +12903,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "lf hitag hts list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "lf hitag hts list [-h1crumx] [--frame] [-f <fn>]"
         },
         "lf hitag hts rdbl": {
             "command": "lf hitag hts rdbl",
@@ -12993,11 +13041,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "lf hitag htu list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "lf hitag htu list [-h1crumx] [--frame] [-f <fn>]"
         },
         "lf hitag htu rdbl": {
             "command": "lf hitag htu rdbl",
@@ -15793,11 +15842,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "piv list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "piv list [-h1crumx] [--frame] [-f <fn>]"
         },
         "piv scan": {
             "command": "piv scan",
@@ -16235,11 +16285,12 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "smart list [-h1crux] [--frame] [-f <fn>]"
+            "usage": "smart list [-h1crumx] [--frame] [-f <fn>]"
         },
         "smart info": {
             "command": "smart info",
@@ -16414,12 +16465,13 @@
                 "-c mark CRC bytes",
                 "-r show frame delay times relative to the previous transfer",
                 "-u display times in microseconds instead of clock cycles",
+                "-m display times in milliseconds instead of clock cycles",
                 "-x show hexdump to convert to pcap(ng)",
                 "or to import into Wireshark using encapsulation type \"ISO 14443\"",
                 "-t, --type <str> protocol to annotate the trace",
                 "-f, --file <fn> filename of dictionary"
             ],
-            "usage": "trace list [-h1crux] [--frame] [-t <str>] [-f <fn>]"
+            "usage": "trace list [-h1crumx] [--frame] [-t <str>] [-f <fn>]"
         },
         "trace load": {
             "command": "trace load",
@@ -16615,8 +16667,8 @@
         }
     },
     "metadata": {
-        "commands_extracted": 924,
+        "commands_extracted": 925,
         "extracted_by": "PM3Help2JSON v1.00",
-        "extracted_on": "2026-09-16T22:14:12+00:00"
+        "extracted_on": "2026-12-18T07:25:36+00:00"
     }
 }
