@@ -317,6 +317,9 @@ bool RAMFUNC LogTrace(const uint8_t *btBytes, uint16_t iLen, uint32_t timestamp_
         duration = (UINT32_MAX - timestamp_start) + timestamp_end;
     }
 
+    // scale values to try and handle EMV better
+    duration /= 4;
+
     if (duration > 0xFFFF) {
         /*
         if (g_dbglevel >= DBG_DEBUG) {

@@ -540,6 +540,9 @@ static uint16_t printTraceLine(uint16_t tracepos, uint16_t traceLen, uint8_t *tr
         return traceLen;
     }
 
+    // adjust for big frames
+    duration *= 4;
+
     // adjust for different time scales
     if (protocol == ICLASS || protocol == ISO_15693) {
         duration *= 32;
